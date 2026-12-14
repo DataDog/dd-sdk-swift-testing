@@ -37,11 +37,7 @@ extension CIEnvironmentReader {
     @inlinable
     func isPullRequestMergeRef(_ ref: String?) -> Bool {
         guard let ref, ref.hasPrefix("refs/pull/"), ref.hasSuffix("/merge") else { return false }
-        let prefixCount = "refs/pull/".count
-        let suffixCount = "/merge".count
-        guard ref.count > prefixCount + suffixCount else { return false }
-        let number = ref.dropFirst(prefixCount).dropLast(suffixCount)
-        return number.isDecimalNumber
+        return ref.dropFirst("refs/pull/".count).dropLast("/merge".count).isDecimalNumber
     }
 
     @inlinable

@@ -260,10 +260,12 @@ internal final class Environment {
         }
         if env.has("DD_GIT_COMMIT_SHA") {
             if let sha = env["DD_GIT_COMMIT_SHA", String.self] {
-                if !sha.isHexNumber {
-                    log.print("DD_GIT_COMMIT_SHA environment variable was configured with a non-hexadecimal string")
-                } else if sha.count != 40 {
-                    log.print("DD_GIT_COMMIT_SHA environment variable was configured with a value shorter than 40 character")
+                if !Git.isFullCommitSha(sha) {
+                    if !sha.allSatisfy({ $0.isASCII && $0.isHexDigit }) {
+                        log.print("DD_GIT_COMMIT_SHA environment variable was configured with a non-hexadecimal string")
+                    } else {
+                        log.print("DD_GIT_COMMIT_SHA environment variable was configured with a value that is not 40 or 64 characters")
+                    }
                 }
             } else {
                 log.print("DD_GIT_COMMIT_SHA environment variable was configured with an empty value")
@@ -302,23 +304,33 @@ internal final class Environment {
         let git = { (cmd: String) -> String? in
             Spawn.output(try: "git -c safe.directory=\"\(gitDirectory)\" -C \"\(gitDirectory)\" \(cmd)", log: log)
         }
-        // Unshallow one commit
-        guard git("fetch --deepen=1 --update-shallow --filter=blob:none --recurse-submodules=no") != nil else {
-            return nil
+        let readHead = { () -> (message: String, info: String)? in
+            guard let message = git("log -n 1 --format=%B \(headSha)"),
+                  let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(headSha)")
+            else {
+                return nil
+            }
+            return (message, info)
         }
-        guard let message = git("log -n 1 --format=%B \(headSha)") else {
-            return nil
+        let head: (message: String, info: String)
+        if let local = readHead() {
+            head = local
+        } else {
+            // Unshallow one commit when headSha is not present locally
+            guard git("fetch --deepen=1 --update-shallow --filter=blob:none --recurse-submodules=no") != nil,
+                  let fetched = readHead()
+            else {
+                return nil
+            }
+            head = fetched
         }
-        guard let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(headSha)") else {
-            return nil
-        }
-        let fields = info.components(separatedBy: "\t")
+        let fields = head.info.components(separatedBy: "\t")
         guard fields.count >= 6 else { return nil }
         let auhorDate = UInt(fields[2]).map { Date(timeIntervalSince1970: Double($0)) }?.spanAttribute ?? fields[1]
         let commiterDate = UInt(fields[5]).map { Date(timeIntervalSince1970: Double($0)) }?.spanAttribute ?? fields[5]
         return Git(
             commitHead: .init(sha: headSha,
-                              message: message,
+                              message: head.message,
                               author: .init(name: fields[0],
                                             email: fields[1],
                                             date: auhorDate),
@@ -329,9 +341,10 @@ internal final class Environment {
     }
 
     
-    /// Fetches commit message and author/committer details via `git fetch`.
-    /// Must be called on a background thread — the fetch can take many seconds
-    /// on simulators with shallow clones or restricted network access.
+    /// Reads commit message and author/committer details for the PR head,
+    /// falling back to `git fetch` if the commit is not present locally.
+    /// Must be called on a background thread — the fallback fetch can take many
+    /// seconds on simulators with shallow clones or restricted network access.
     func fetchMergeHeadInfo(log: Logger) {
 #if targetEnvironment(simulator) || os(macOS)
         guard let gitDirectory = git.directory, let head = git.commitHead?.sha else { return }
@@ -756,10 +769,8 @@ internal extension Environment {
         }
         
         static func isFullCommitSha(_ value: String?) -> Bool {
-            guard let value, value.utf8.count == 40 || value.utf8.count == 64 else { return false }
-            return value.utf8.allSatisfy {
-                ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 70) || ($0 >= 97 && $0 <= 102)
-            }
+            guard let value, value.count == 40 || value.count == 64 else { return false }
+            return value.isHexNumber
         }
 
         static func normalize(commitSha value: String?) -> String? {

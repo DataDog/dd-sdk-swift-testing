@@ -290,6 +290,44 @@ class EnvironmentTests: XCTestCase {
         XCTAssertNotNil(env.git.commitHead?.committer?.date)
     }
 
+    func testFetchMergeHeadInfoReadsLocalHeadWithoutRemote() throws {
+        let checkout = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: checkout) }
+        let command = "git -c safe.directory='\(checkout.path)' -C '\(checkout.path)' "
+        _ = try Spawn.output(command + "init --quiet")
+        let tree = try Spawn.output(command + "hash-object -w -t tree --stdin < /dev/null")
+        let object = checkout.appendingPathComponent("commit.txt")
+        func writeCommit(name: String, message: String, parent: String? = nil) throws -> String {
+            let parentLine = parent.map { "parent \($0)\n" } ?? ""
+            try "tree \(tree)\n\(parentLine)author \(name) <author@example.com> 1750000000 +0000\ncommitter \(name) <committer@example.com> 1750000001 +0000\n\n\(message)\n"
+                .write(to: object, atomically: true, encoding: .utf8)
+            return try Spawn.output(command + "hash-object -w -t commit '\(object.path)'")
+        }
+        let prHead = try writeCommit(name: "PR Author", message: "PR head commit")
+        let merge = try writeCommit(name: "Merge User", message: "Merge checkout", parent: prHead)
+        _ = try Spawn.output(command + "update-ref refs/heads/main \(merge)")
+        _ = try Spawn.output(command + "symbolic-ref HEAD refs/heads/main")
+
+        let logger = Mocks.CatchLogger(isDebug: true)
+        let env = createEnv(["SRCROOT": checkout.path, "DD_GIT_COMMIT_HEAD_SHA": prHead], log: logger)
+        XCTAssertEqual(env.git.commit?.sha, merge)
+        XCTAssertNil(env.git.commitHead?.message)
+
+        logger.clear()
+        env.fetchMergeHeadInfo(log: logger)
+
+        XCTAssertEqual(env.git.commitHead?.sha, prHead)
+        XCTAssertEqual(env.git.commitHead?.message, "PR head commit")
+        XCTAssertEqual(env.git.commitHead?.author?.name, "PR Author")
+        XCTAssertEqual(env.git.commitHead?.author?.email, "author@example.com")
+        XCTAssertNotNil(env.git.commitHead?.author?.date)
+        XCTAssertEqual(env.git.commitHead?.committer?.name, "PR Author")
+        XCTAssertEqual(env.git.commitHead?.committer?.email, "committer@example.com")
+        XCTAssertNotNil(env.git.commitHead?.committer?.date)
+        XCTAssertFalse(logger.logs.value.contains { $0.contains("fetch") })
+    }
+
     func testGitHubCIMissingEventPathFile() {
         var testEnvironment = [String: SpanAttributeConvertible]()
         testEnvironment["GITHUB_ACTIONS"] = "true"
@@ -503,16 +541,63 @@ class EnvironmentTests: XCTestCase {
         let sha1Lower = "b9f0fb3fdbb94c9d24b2c75b49663122a529e123"
         let sha256Upper = "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789"
         let sha256Lower = sha256Upper.lowercased()
+        let fullwidthSha1 = String(repeating: "０", count: 40)
+        let fullwidthSha256 = String(repeating: "Ａ", count: 64)
 
         XCTAssertEqual(Environment.Git.normalize(commitSha: sha1Upper), sha1Lower)
         XCTAssertEqual(Environment.Git.normalize(commitSha: sha256Upper), sha256Lower)
         XCTAssertEqual(Environment.Git.normalize(commitSha: "invalid"), "invalid")
         XCTAssertEqual(Environment.Git.normalize(commitSha: "ABCDEF"), "ABCDEF")
+        XCTAssertEqual(Environment.Git.normalize(commitSha: fullwidthSha1), fullwidthSha1)
+        XCTAssertEqual(Environment.Git.normalize(commitSha: fullwidthSha256), fullwidthSha256)
 
         XCTAssertEqual(Environment.Git.normalize(fullCommitSha: sha1Upper), sha1Lower)
         XCTAssertEqual(Environment.Git.normalize(fullCommitSha: sha256Upper), sha256Lower)
         XCTAssertNil(Environment.Git.normalize(fullCommitSha: "invalid"))
         XCTAssertNil(Environment.Git.normalize(fullCommitSha: "ABCDEF"))
+        XCTAssertNil(Environment.Git.normalize(fullCommitSha: fullwidthSha1))
+        XCTAssertNil(Environment.Git.normalize(fullCommitSha: fullwidthSha256))
+    }
+
+    func testValidateGitCommitShaOverride() {
+        let baseEnv: [String: SpanAttributeConvertible] = [
+            "DD_GIT_REPOSITORY_URL": "https://example.com/repo.git",
+            "DD_GIT_BRANCH": "main"
+        ]
+        func warnings(for sha: String) -> [String] {
+            let logger = Mocks.CatchLogger(isDebug: false)
+            var env = baseEnv
+            env["DD_GIT_COMMIT_SHA"] = sha
+            _ = createEnv(env, log: logger)
+            return logger.logs.value.filter { $0.contains("DD_GIT_COMMIT_SHA") }
+        }
+
+        // Valid 40-char SHA-1 and 64-char SHA-256 produce no warnings
+        XCTAssertEqual(warnings(for: "b9f0fb3fdbb94c9d24b2c75b49663122a529e123"), [])
+        XCTAssertEqual(warnings(for: "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789"), [])
+
+        // Short hex (odd and even lengths) warns about length
+        let shortOdd = warnings(for: "abc1234")
+        XCTAssertEqual(shortOdd.count, 1)
+        XCTAssertTrue(shortOdd[0].contains("40 or 64"))
+
+        let shortEven = warnings(for: "abcdef01")
+        XCTAssertEqual(shortEven.count, 1)
+        XCTAssertTrue(shortEven[0].contains("40 or 64"))
+
+        // Non-hex and non-ASCII fullwidth hex warn about non-hexadecimal string
+        let nonHex = warnings(for: "not-a-sha")
+        XCTAssertEqual(nonHex.count, 1)
+        XCTAssertTrue(nonHex[0].contains("non-hexadecimal"))
+
+        let fullwidth = warnings(for: String(repeating: "０", count: 40))
+        XCTAssertEqual(fullwidth.count, 1)
+        XCTAssertTrue(fullwidth[0].contains("non-hexadecimal"))
+
+        // Empty value warns about empty value
+        let empty = warnings(for: "")
+        XCTAssertEqual(empty.count, 1)
+        XCTAssertTrue(empty[0].contains("empty value"))
     }
 
     func testMergeCommitShaOmittedForNonMergeOrInvalidCases() {
@@ -522,6 +607,11 @@ class EnvironmentTests: XCTestCase {
         let cases: [[String: SpanAttributeConvertible]] = [
             // GitHub: head ref instead of merge ref
             ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/42/head", "GITHUB_SHA": validMerge],
+            // GitHub: malformed merge refs
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull//merge", "GITHUB_SHA": validMerge],
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/abc/merge", "GITHUB_SHA": validMerge],
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/merge", "GITHUB_SHA": validMerge],
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/４２/merge", "GITHUB_SHA": validMerge],
             // GitHub: invalid SHA on merge ref
             ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/42/merge", "GITHUB_SHA": "invalid"],
             // Azure: non-PullRequest build reason
@@ -529,6 +619,13 @@ class EnvironmentTests: XCTestCase {
              "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
             // Azure: PullRequest without merge ref
             ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/heads/feature",
+             "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            // Azure: malformed merge refs
+            ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/pull//merge",
+             "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/pull/abc/merge",
+             "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/pull/merge",
              "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
             // Azure: invalid merge SHA
             ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/pull/42/merge",
@@ -538,17 +635,30 @@ class EnvironmentTests: XCTestCase {
              "CI_COMMIT_SHA": validMerge],
             // GitLab: merged_result without MR IID
             ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result", "CI_COMMIT_SHA": validMerge],
+            // GitLab: non-numeric MR IID
+            ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_IID": "abc", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result",
+             "CI_COMMIT_SHA": validMerge],
+            ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_IID": "４２", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result",
+             "CI_COMMIT_SHA": validMerge],
             // GitLab: merged_result with invalid SHA
             ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_IID": "42", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result",
              "CI_COMMIT_SHA": "invalid"],
             // Travis: push event with PR number
             ["TRAVIS": "true", "TRAVIS_EVENT_TYPE": "push", "TRAVIS_PULL_REQUEST": "42", "TRAVIS_COMMIT": validMerge],
+            // Travis: non-ASCII fullwidth PR number
+            ["TRAVIS": "true", "TRAVIS_EVENT_TYPE": "pull_request", "TRAVIS_PULL_REQUEST": "４２", "TRAVIS_COMMIT": validMerge],
             // Travis: PR event with invalid SHA
             ["TRAVIS": "true", "TRAVIS_EVENT_TYPE": "pull_request", "TRAVIS_PULL_REQUEST": "42",
              "TRAVIS_COMMIT": "invalid"],
             // AppVeyor: missing PR number
             ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "github", "APPVEYOR_REPO_COMMIT": validMerge,
              "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validHead],
+            // AppVeyor: non-github repo provider
+            ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "gitlab", "APPVEYOR_PULL_REQUEST_NUMBER": "42",
+             "APPVEYOR_REPO_COMMIT": validMerge, "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validHead],
+            // AppVeyor: non-ASCII fullwidth PR number
+            ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "github", "APPVEYOR_PULL_REQUEST_NUMBER": "４２",
+             "APPVEYOR_REPO_COMMIT": validMerge, "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validHead],
             // AppVeyor: head SHA equals commit SHA
             ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "github", "APPVEYOR_PULL_REQUEST_NUMBER": "42",
              "APPVEYOR_REPO_COMMIT": validMerge, "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validMerge.lowercased()]
@@ -560,15 +670,15 @@ class EnvironmentTests: XCTestCase {
         }
     }
 
-    private func createEnv(_ env: [String: SpanAttributeConvertible]) -> Environment {
+    private func createEnv(_ env: [String: SpanAttributeConvertible], log: DatadogSDKTesting.Logger = Log.instance) -> Environment {
         let reader = ProcessEnvironmentReader(environment: env.mapValues { $0.spanAttribute }, infoDictionary: [:])
-        let config = Config(env: reader, log: Log(env: reader))
+        let config = Config(env: reader, log: log)
         // Replace the default GithubCIEnvironmentReader with one that has no diagnostic dirs,
         // so it can't pick up a real GitHub runner's job ID when tests run on GitHub Actions.
         let ciReaders: [CIEnvironmentReader] = Environment.ciReaders.map { reader in
             reader is GithubCIEnvironmentReader ? GithubCIEnvironmentReader(diagnosticDirs: []) : reader
         }
-        return Environment(config: config, env: reader, log: Log.instance, ciReaders: ciReaders)
+        return Environment(config: config, env: reader, log: log, ciReaders: ciReaders)
     }
 
     private func validateSpec(file: URL, ci: String) throws {

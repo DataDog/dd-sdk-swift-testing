@@ -31,7 +31,7 @@ internal struct GitlabCIEnvironmentReader: CIEnvironmentReader {
         let mergeEventType: String? = env["CI_MERGE_REQUEST_EVENT_TYPE"]
         let commitSha: String? = env["CI_COMMIT_SHA"]
         let mergeCommitSha: String? =
-            prNumber != nil && (mergeEventType == "merged_result" || mergeEventType == "merge_train")
+            isNumericPullRequestNumber(prNumber) && (mergeEventType == "merged_result" || mergeEventType == "merge_train")
                 ? commitSha
                 : nil
 

@@ -68,6 +68,26 @@ internal class SwiftExtensionsTests: XCTestCase {
         let string = "APITests"
         XCTAssertEqual(string.separatedByWords, "APITests")
     }
+
+    func testIsHexNumber() {
+        XCTAssertTrue("00".isHexNumber)
+        XCTAssertTrue("ab".isHexNumber)
+        XCTAssertTrue("0123456789abcdefABCDEF".isHexNumber)
+        XCTAssertTrue("b9f0fb3fdbb94c9d24b2c75b49663122a529e123".isHexNumber)
+        XCTAssertTrue("abcdef0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789".isHexNumber)
+
+        XCTAssertFalse("".isHexNumber)
+        XCTAssertFalse("a".isHexNumber)
+        XCTAssertFalse("abc".isHexNumber)
+        XCTAssertFalse("0123456789abcde".isHexNumber)
+        XCTAssertFalse("zz".isHexNumber)
+        XCTAssertFalse("0x12".isHexNumber)
+        XCTAssertFalse("0123456789abcdefgg".isHexNumber)
+        XCTAssertFalse("０１".isHexNumber)
+        XCTAssertFalse("ＡＢ".isHexNumber)
+        XCTAssertFalse(String(repeating: "０", count: 40).isHexNumber)
+        XCTAssertFalse(String(repeating: "Ａ", count: 64).isHexNumber)
+    }
 }
 
 class DataExtensionsTests: XCTestCase {

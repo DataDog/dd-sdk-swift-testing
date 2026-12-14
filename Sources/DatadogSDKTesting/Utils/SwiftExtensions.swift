@@ -91,7 +91,7 @@ extension String {
     }
 
     var isHexNumber: Bool {
-        filter(\.isHexDigit).count == count
+        !isEmpty && count.isMultiple(of: 2) && allSatisfy { $0.isASCII && $0.isHexDigit }
     }
 }
 

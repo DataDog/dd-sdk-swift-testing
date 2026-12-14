@@ -27,6 +27,14 @@ internal struct GitlabCIEnvironmentReader: CIEnvironmentReader {
             try? JSONDecoder().decode([String].self, from: Data($0.utf8))
         }
 
+        let prNumber: String? = env["CI_MERGE_REQUEST_IID"]
+        let mergeEventType: String? = env["CI_MERGE_REQUEST_EVENT_TYPE"]
+        let commitSha: String? = env["CI_COMMIT_SHA"]
+        let mergeCommitSha: String? =
+            prNumber != nil && (mergeEventType == "merged_result" || mergeEventType == "merge_train")
+                ? commitSha
+                : nil
+
         var environment = [String: SpanAttributeConvertible]()
         environment["CI_PIPELINE_ID"] = env["CI_PIPELINE_ID", String.self]
         environment["CI_JOB_ID"] = env["CI_JOB_ID", String.self]
@@ -46,7 +54,8 @@ internal struct GitlabCIEnvironmentReader: CIEnvironmentReader {
                 workspacePath: expand(path: env["CI_PROJECT_DIR"], env: env),
                 nodeName: env["CI_RUNNER_ID"],
                 nodeLabels: nodeLabels,
-                prNumber: env["CI_MERGE_REQUEST_IID"],
+                prNumber: prNumber,
+                mergeCommitSha: mergeCommitSha,
                 environment: environment
             ),
             git: .init(
@@ -54,12 +63,13 @@ internal struct GitlabCIEnvironmentReader: CIEnvironmentReader {
                 branch: normalize(branch: env["CI_COMMIT_REF_NAME"] ?? env["CI_COMMIT_BRANCH"]),
                 tag: normalize(branchOrTag: env["CI_COMMIT_TAG"]).0,
                 ciBranch: normalize(branch: env["CI_COMMIT_REF_NAME"] ?? env["CI_COMMIT_BRANCH"]),
-                commit: .maybe(sha: env["CI_COMMIT_SHA"],
+                commit: .maybe(sha: commitSha,
                                message: env["CI_COMMIT_MESSAGE"],
                                author: .maybe(name: authorName,
                                               email: authorEmail,
                                               date: env["CI_COMMIT_TIMESTAMP"])),
-                pullRequestBaseBranch: .maybe(name: env["CI_MERGE_REQUEST_TARGET_BRANCH_NAME"],
+                commitHead: .maybe(sha: env["CI_MERGE_REQUEST_SOURCE_BRANCH_SHA"]),
+                pullRequestBaseBranch: .maybe(name: normalize(branch: env["CI_MERGE_REQUEST_TARGET_BRANCH_NAME"]),
                                               sha: env["CI_MERGE_REQUEST_DIFF_BASE_SHA"],
                                               headSha: env["CI_MERGE_REQUEST_TARGET_BRANCH_SHA"])
             )

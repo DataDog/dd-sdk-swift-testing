@@ -498,6 +498,68 @@ class EnvironmentTests: XCTestCase {
         XCTAssertEqual(original.updated(with: .init(tag: "user-tag", commit: .maybe(sha: "other-sha"))).tag, "user-tag")
     }
 
+    func testCommitShaNormalization() {
+        let sha1Upper = "B9F0FB3FDBb94c9d24b2c75b49663122a529e123"
+        let sha1Lower = "b9f0fb3fdbb94c9d24b2c75b49663122a529e123"
+        let sha256Upper = "ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789"
+        let sha256Lower = sha256Upper.lowercased()
+
+        XCTAssertEqual(Environment.Git.normalize(commitSha: sha1Upper), sha1Lower)
+        XCTAssertEqual(Environment.Git.normalize(commitSha: sha256Upper), sha256Lower)
+        XCTAssertEqual(Environment.Git.normalize(commitSha: "invalid"), "invalid")
+        XCTAssertEqual(Environment.Git.normalize(commitSha: "ABCDEF"), "ABCDEF")
+
+        XCTAssertEqual(Environment.Git.normalize(fullCommitSha: sha1Upper), sha1Lower)
+        XCTAssertEqual(Environment.Git.normalize(fullCommitSha: sha256Upper), sha256Lower)
+        XCTAssertNil(Environment.Git.normalize(fullCommitSha: "invalid"))
+        XCTAssertNil(Environment.Git.normalize(fullCommitSha: "ABCDEF"))
+    }
+
+    func testMergeCommitShaOmittedForNonMergeOrInvalidCases() {
+        let validMerge = "B9F0FB3FDBb94c9d24b2c75b49663122a529e123"
+        let validHead = "724FACA55Efebf66fc15bfccc34577c64c5480bd"
+
+        let cases: [[String: SpanAttributeConvertible]] = [
+            // GitHub: head ref instead of merge ref
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/42/head", "GITHUB_SHA": validMerge],
+            // GitHub: invalid SHA on merge ref
+            ["GITHUB_ACTION": "run", "GITHUB_REF": "refs/pull/42/merge", "GITHUB_SHA": "invalid"],
+            // Azure: non-PullRequest build reason
+            ["TF_BUILD": "True", "BUILD_REASON": "IndividualCI", "BUILD_SOURCEBRANCH": "refs/pull/42/merge",
+             "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            // Azure: PullRequest without merge ref
+            ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/heads/feature",
+             "BUILD_SOURCEVERSION": validMerge, "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            // Azure: invalid merge SHA
+            ["TF_BUILD": "True", "BUILD_REASON": "PullRequest", "BUILD_SOURCEBRANCH": "refs/pull/42/merge",
+             "BUILD_SOURCEVERSION": "invalid", "SYSTEM_PULLREQUEST_SOURCECOMMITID": validHead],
+            // GitLab: detached MR
+            ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_IID": "42", "CI_MERGE_REQUEST_EVENT_TYPE": "detached",
+             "CI_COMMIT_SHA": validMerge],
+            // GitLab: merged_result without MR IID
+            ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result", "CI_COMMIT_SHA": validMerge],
+            // GitLab: merged_result with invalid SHA
+            ["GITLAB_CI": "gitlab", "CI_MERGE_REQUEST_IID": "42", "CI_MERGE_REQUEST_EVENT_TYPE": "merged_result",
+             "CI_COMMIT_SHA": "invalid"],
+            // Travis: push event with PR number
+            ["TRAVIS": "true", "TRAVIS_EVENT_TYPE": "push", "TRAVIS_PULL_REQUEST": "42", "TRAVIS_COMMIT": validMerge],
+            // Travis: PR event with invalid SHA
+            ["TRAVIS": "true", "TRAVIS_EVENT_TYPE": "pull_request", "TRAVIS_PULL_REQUEST": "42",
+             "TRAVIS_COMMIT": "invalid"],
+            // AppVeyor: missing PR number
+            ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "github", "APPVEYOR_REPO_COMMIT": validMerge,
+             "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validHead],
+            // AppVeyor: head SHA equals commit SHA
+            ["APPVEYOR": "true", "APPVEYOR_REPO_PROVIDER": "github", "APPVEYOR_PULL_REQUEST_NUMBER": "42",
+             "APPVEYOR_REPO_COMMIT": validMerge, "APPVEYOR_PULL_REQUEST_HEAD_COMMIT": validMerge.lowercased()]
+        ]
+
+        for envVars in cases {
+            let metadata = SpanMetadata(libraryVersion: "1.0", env: createEnv(envVars), capabilities: .libraryCapabilities)
+            XCTAssertNil(metadata[string: .allTest, DDCITags.ciGitMergeCommitSha], "Expected nil merge commit for \(envVars)")
+        }
+    }
+
     private func createEnv(_ env: [String: SpanAttributeConvertible]) -> Environment {
         let reader = ProcessEnvironmentReader(environment: env.mapValues { $0.spanAttribute }, infoDictionary: [:])
         let config = Config(env: reader, log: Log(env: reader))

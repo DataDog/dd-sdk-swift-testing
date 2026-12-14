@@ -155,6 +155,7 @@ internal enum DDCITags {
     static let ciJobName = "ci.job.name"
     static let ciJobURL = "ci.job.url"
     static let ciWorkspacePath = "ci.workspace_path"
+    static let ciGitMergeCommitSha = "ci.git.merge_commit_sha"
     static let ciEnvVars = "_dd.ci.env_vars"
     static let prNumber = "pr.number"
 }

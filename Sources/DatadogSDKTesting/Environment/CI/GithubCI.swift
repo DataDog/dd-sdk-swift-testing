@@ -42,7 +42,9 @@ internal struct GithubCIEnvironmentReader: CIEnvironmentReader {
         let envRunId = env["GITHUB_RUN_ID", String.self]
         let commit = env["GITHUB_SHA", String.self]
         let attempts = env["GITHUB_RUN_ATTEMPT", String.self].map { "/attempts/" + $0 } ?? ""
-        let branch: String? = env["GITHUB_HEAD_REF"] ?? env["GITHUB_REF"]
+        let githubRef: String? = env["GITHUB_REF"]
+        let branch: String? = env["GITHUB_HEAD_REF"] ?? githubRef
+        let mergeCommitSha: String? = isPullRequestMergeRef(githubRef) ? commit : nil
         
         // Check if we're in a pull request event and extract PR metadata
         let baseBranch: String? = env["GITHUB_BASE_REF"]
@@ -73,6 +75,7 @@ internal struct GithubCIEnvironmentReader: CIEnvironmentReader {
                 jobName: env["GITHUB_JOB"],
                 jobURL: jobUrl,
                 workspacePath: expand(path: env["GITHUB_WORKSPACE"], env: env),
+                mergeCommitSha: mergeCommitSha,
                 environment: environment
             ),
             git: .init(
@@ -82,7 +85,7 @@ internal struct GithubCIEnvironmentReader: CIEnvironmentReader {
                 ciBranch: normalize(branch: branch),
                 commit: .maybe(sha: commit),
                 commitHead: .maybe(sha: prHeadSha),
-                pullRequestBaseBranch: .maybe(name: baseBranch, sha: prBaseSha)
+                pullRequestBaseBranch: .maybe(name: normalize(branch: baseBranch), sha: prBaseSha)
             )
         )
     }

@@ -89,9 +89,15 @@ extension String {
     func contains(exactWord: String) -> Bool {
         return self.range(of: "\\b\(exactWord)\\b", options: .regularExpression) != nil
     }
+}
 
+extension StringProtocol {
     var isHexNumber: Bool {
         !isEmpty && count.isMultiple(of: 2) && allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+
+    var isDecimalNumber: Bool {
+        !isEmpty && allSatisfy { $0.isASCII && $0.isNumber }
     }
 }
 

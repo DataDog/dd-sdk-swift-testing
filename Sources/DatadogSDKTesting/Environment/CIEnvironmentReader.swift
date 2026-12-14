@@ -41,12 +41,11 @@ extension CIEnvironmentReader {
         let suffixCount = "/merge".count
         guard ref.count > prefixCount + suffixCount else { return false }
         let number = ref.dropFirst(prefixCount).dropLast(suffixCount)
-        return number.allSatisfy { $0.isASCII && $0.isNumber }
+        return number.isDecimalNumber
     }
 
     @inlinable
     func isNumericPullRequestNumber(_ value: String?) -> Bool {
-        guard let value, !value.isEmpty else { return false }
-        return value.allSatisfy { $0.isASCII && $0.isNumber }
+        value?.isDecimalNumber ?? false
     }
 }

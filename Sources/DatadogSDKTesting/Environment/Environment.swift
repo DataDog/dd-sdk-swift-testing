@@ -304,21 +304,21 @@ internal final class Environment {
         let git = { (cmd: String) -> String? in
             Spawn.output(try: "git -c safe.directory=\"\(gitDirectory)\" -C \"\(gitDirectory)\" \(cmd)", log: log)
         }
-        let readHead = { () -> (message: String, info: String)? in
-            guard let message = git("log -n 1 --format=%B \(headSha)"),
-                  let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(headSha)")
+        let readHead = { (sha: String) -> (message: String, info: String)? in
+            guard let message = git("log -n 1 --format=%B \(sha)"),
+                  let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(sha)")
             else {
                 return nil
             }
             return (message, info)
         }
         let head: (message: String, info: String)
-        if let local = readHead() {
+        if let local = readHead(headSha) {
             head = local
         } else {
             // Unshallow one commit when headSha is not present locally
             guard git("fetch --deepen=1 --update-shallow --filter=blob:none --recurse-submodules=no") != nil,
-                  let fetched = readHead()
+                  let fetched = readHead(headSha)
             else {
                 return nil
             }

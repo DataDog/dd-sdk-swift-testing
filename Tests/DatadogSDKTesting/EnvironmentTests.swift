@@ -585,14 +585,19 @@ class EnvironmentTests: XCTestCase {
         XCTAssertEqual(shortEven.count, 1)
         XCTAssertTrue(shortEven[0].contains("40 or 64"))
 
-        // Non-hex and non-ASCII fullwidth hex warn about non-hexadecimal string
-        let nonHex = warnings(for: "not-a-sha")
-        XCTAssertEqual(nonHex.count, 1)
-        XCTAssertTrue(nonHex[0].contains("non-hexadecimal"))
+        // Even-length non-hex and non-ASCII fullwidth hex warn about non-hexadecimal string
+        let nonHexEven = warnings(for: "not-a-sha!")
+        XCTAssertEqual(nonHexEven.count, 1)
+        XCTAssertTrue(nonHexEven[0].contains("non-hexadecimal"))
 
         let fullwidth = warnings(for: String(repeating: "０", count: 40))
         XCTAssertEqual(fullwidth.count, 1)
         XCTAssertTrue(fullwidth[0].contains("non-hexadecimal"))
+
+        // Odd-length non-hex warns about length
+        let nonHexOdd = warnings(for: "not-a-sha")
+        XCTAssertEqual(nonHexOdd.count, 1)
+        XCTAssertTrue(nonHexOdd[0].contains("40 or 64"))
 
         // Empty value warns about empty value
         let empty = warnings(for: "")

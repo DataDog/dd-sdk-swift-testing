@@ -261,7 +261,7 @@ internal final class Environment {
         if env.has("DD_GIT_COMMIT_SHA") {
             if let sha = env["DD_GIT_COMMIT_SHA", String.self] {
                 if !Git.isFullCommitSha(sha) {
-                    if !sha.allSatisfy({ $0.isASCII && $0.isHexDigit }) {
+                    if !sha.isHexNumber && sha.count.isMultiple(of: 2) {
                         log.print("DD_GIT_COMMIT_SHA environment variable was configured with a non-hexadecimal string")
                     } else {
                         log.print("DD_GIT_COMMIT_SHA environment variable was configured with a value that is not 40 or 64 characters")

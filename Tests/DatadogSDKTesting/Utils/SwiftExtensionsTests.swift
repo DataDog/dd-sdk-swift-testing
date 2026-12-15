@@ -68,6 +68,47 @@ internal class SwiftExtensionsTests: XCTestCase {
         let string = "APITests"
         XCTAssertEqual(string.separatedByWords, "APITests")
     }
+
+    func testIsHexNumber() {
+        XCTAssertTrue("00".isHexNumber)
+        XCTAssertTrue("ab".isHexNumber)
+        XCTAssertTrue("0123456789abcdefABCDEF".isHexNumber)
+        XCTAssertTrue("b9f0fb3fdbb94c9d24b2c75b49663122a529e123".isHexNumber)
+        XCTAssertTrue("abcdef0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789".isHexNumber)
+        XCTAssertTrue("0xabcd".dropFirst(2).isHexNumber)
+
+        XCTAssertFalse("".isHexNumber)
+        XCTAssertFalse("a".isHexNumber)
+        XCTAssertFalse("abc".isHexNumber)
+        XCTAssertFalse("0123456789abcde".isHexNumber)
+        XCTAssertFalse("zz".isHexNumber)
+        XCTAssertFalse("0x12".isHexNumber)
+        XCTAssertFalse("0123456789abcdefgg".isHexNumber)
+        XCTAssertFalse("０１".isHexNumber)
+        XCTAssertFalse("ＡＢ".isHexNumber)
+        XCTAssertFalse(String(repeating: "０", count: 40).isHexNumber)
+        XCTAssertFalse(String(repeating: "Ａ", count: 64).isHexNumber)
+    }
+
+    func testIsDecimalNumber() {
+        XCTAssertTrue("0".isDecimalNumber)
+        XCTAssertTrue("42".isDecimalNumber)
+        XCTAssertTrue("0123456789".isDecimalNumber)
+        XCTAssertTrue("refs/pull/42/merge".dropFirst("refs/pull/".count).dropLast("/merge".count).isDecimalNumber)
+
+        XCTAssertFalse("".isDecimalNumber)
+        XCTAssertFalse("refs/pull//merge".dropFirst("refs/pull/".count).dropLast("/merge".count).isDecimalNumber)
+        XCTAssertFalse("+42".isDecimalNumber)
+        XCTAssertFalse("-42".isDecimalNumber)
+        XCTAssertFalse("42a".isDecimalNumber)
+        XCTAssertFalse("abc".isDecimalNumber)
+        XCTAssertFalse("12.34".isDecimalNumber)
+        XCTAssertFalse(" 42".isDecimalNumber)
+        XCTAssertFalse("４２".isDecimalNumber)
+        XCTAssertFalse("٠١٢".isDecimalNumber)
+        XCTAssertFalse("²".isDecimalNumber)
+        XCTAssertFalse("½".isDecimalNumber)
+    }
 }
 
 class DataExtensionsTests: XCTestCase {

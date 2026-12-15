@@ -33,4 +33,15 @@ extension CIEnvironmentReader {
         let (branch, isTag) = normalize(branchOrTag: value)
         return branch.flatMap { isTag ? $0 : nil }
     }
+
+    @inlinable
+    func isPullRequestMergeRef(_ ref: String?) -> Bool {
+        guard let ref, ref.hasPrefix("refs/pull/"), ref.hasSuffix("/merge") else { return false }
+        return ref.dropFirst("refs/pull/".count).dropLast("/merge".count).isDecimalNumber
+    }
+
+    @inlinable
+    func isNumericPullRequestNumber(_ value: String?) -> Bool {
+        value?.isDecimalNumber ?? false
+    }
 }

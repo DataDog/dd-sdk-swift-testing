@@ -182,6 +182,7 @@ internal final class Environment {
         ciAttributes[DDCITags.ciJobURL] = ci.jobURL?.spanAttribute
         ciAttributes[DDCITags.ciEnvVars] = ci.environment.mapValues { $0.spanAttribute }.jsonValue
         ciAttributes[DDCITags.prNumber] = ci.prNumber
+        ciAttributes[DDCITags.ciGitMergeCommitSha] = ci.mergeCommitSha
         return ciAttributes
     }
     
@@ -259,10 +260,12 @@ internal final class Environment {
         }
         if env.has("DD_GIT_COMMIT_SHA") {
             if let sha = env["DD_GIT_COMMIT_SHA", String.self] {
-                if !sha.isHexNumber {
-                    log.print("DD_GIT_COMMIT_SHA environment variable was configured with a non-hexadecimal string")
-                } else if sha.count != 40 {
-                    log.print("DD_GIT_COMMIT_SHA environment variable was configured with a value shorter than 40 character")
+                if !Git.isFullCommitSha(sha) {
+                    if !sha.isHexNumber && sha.count.isMultiple(of: 2) {
+                        log.print("DD_GIT_COMMIT_SHA environment variable was configured with a non-hexadecimal string")
+                    } else {
+                        log.print("DD_GIT_COMMIT_SHA environment variable was configured with a value that is not 40 or 64 characters")
+                    }
                 }
             } else {
                 log.print("DD_GIT_COMMIT_SHA environment variable was configured with an empty value")
@@ -285,7 +288,8 @@ internal final class Environment {
                                              email: env["DD_GIT_COMMIT_COMMITTER_EMAIL"],
                                              date: env["DD_GIT_COMMIT_COMMITTER_DATE"])),
             commitHead: .maybe(sha: env["DD_GIT_COMMIT_HEAD_SHA"]),
-            pullRequestBaseBranch: .maybe(name: env["DD_GIT_PULL_REQUEST_BASE_BRANCH"], sha: env["DD_GIT_PULL_REQUEST_BASE_BRANCH_SHA"])
+            pullRequestBaseBranch: .maybe(name: Git.normalize(branchOrTag: env["DD_GIT_PULL_REQUEST_BASE_BRANCH"]).0,
+                                          sha: env["DD_GIT_PULL_REQUEST_BASE_BRANCH_SHA"])
         )
     }
     
@@ -300,23 +304,33 @@ internal final class Environment {
         let git = { (cmd: String) -> String? in
             Spawn.output(try: "git -c safe.directory=\"\(gitDirectory)\" -C \"\(gitDirectory)\" \(cmd)", log: log)
         }
-        // Unshallow one commit
-        guard git("fetch --deepen=1 --update-shallow --filter=blob:none --recurse-submodules=no") != nil else {
-            return nil
+        let readHead = { (sha: String) -> (message: String, info: String)? in
+            guard let message = git("log -n 1 --format=%B \(sha)"),
+                  let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(sha)")
+            else {
+                return nil
+            }
+            return (message, info)
         }
-        guard let message = git("log -n 1 --format=%B \(headSha)") else {
-            return nil
+        let head: (message: String, info: String)
+        if let local = readHead(headSha) {
+            head = local
+        } else {
+            // Unshallow one commit when headSha is not present locally
+            guard git("fetch --deepen=1 --update-shallow --filter=blob:none --recurse-submodules=no") != nil,
+                  let fetched = readHead(headSha)
+            else {
+                return nil
+            }
+            head = fetched
         }
-        guard let info = git("show -s --format='%an%x09%ae%x09%at%x09%cn%x09%ce%x09%ct' \(headSha)") else {
-            return nil
-        }
-        let fields = info.components(separatedBy: "\t")
+        let fields = head.info.components(separatedBy: "\t")
         guard fields.count >= 6 else { return nil }
         let auhorDate = UInt(fields[2]).map { Date(timeIntervalSince1970: Double($0)) }?.spanAttribute ?? fields[1]
         let commiterDate = UInt(fields[5]).map { Date(timeIntervalSince1970: Double($0)) }?.spanAttribute ?? fields[5]
         return Git(
             commitHead: .init(sha: headSha,
-                              message: message,
+                              message: head.message,
                               author: .init(name: fields[0],
                                             email: fields[1],
                                             date: auhorDate),
@@ -327,9 +341,10 @@ internal final class Environment {
     }
 
     
-    /// Fetches commit message and author/committer details via `git fetch`.
-    /// Must be called on a background thread — the fetch can take many seconds
-    /// on simulators with shallow clones or restricted network access.
+    /// Reads commit message and author/committer details for the PR head,
+    /// falling back to `git fetch` if the commit is not present locally.
+    /// Must be called on a background thread — the fallback fetch can take many
+    /// seconds on simulators with shallow clones or restricted network access.
     func fetchMergeHeadInfo(log: Logger) {
 #if targetEnvironment(simulator) || os(macOS)
         guard let gitDirectory = git.directory, let head = git.commitHead?.sha else { return }
@@ -443,6 +458,9 @@ internal extension Environment {
         
         // pr.number. it's here because it's a PR info
         let prNumber: String?
+
+        // ci.git.merge_commit_sha
+        let mergeCommitSha: String?
         
         // additional CI environment properties
         let environment: [String: SpanAttributeConvertible]
@@ -452,7 +470,8 @@ internal extension Environment {
              pipelineNumber: String? = nil, pipelineURL: URL? = nil, stageName: String? = nil,
              jobId: String? = nil, jobName: String? = nil, jobURL: URL? = nil,
              workspacePath: String? = nil, nodeName: String? = nil, nodeLabels: [String]? = nil,
-             prNumber: String? = nil, environment: [String: SpanAttributeConvertible] = [:]
+             prNumber: String? = nil, mergeCommitSha: String? = nil,
+             environment: [String: SpanAttributeConvertible] = [:]
         ) {
             self.provider = provider
             self.pipelineId = pipelineId
@@ -468,6 +487,7 @@ internal extension Environment {
             self.nodeName = nodeName
             self.nodeLabels = nodeLabels
             self.prNumber = prNumber
+            self.mergeCommitSha = Environment.Git.normalize(fullCommitSha: mergeCommitSha)
             self.environment = environment
         }
         
@@ -550,7 +570,7 @@ internal extension Environment {
             let committer: AuthorInfo?
             
             init(sha: String? = nil, message: String? = nil, author: AuthorInfo? = nil, committer: AuthorInfo? = nil) {
-                self.sha = sha
+                self.sha = Environment.Git.normalize(commitSha: sha)
                 self.message = message
                 self.author = author
                 self.committer = committer
@@ -605,8 +625,8 @@ internal extension Environment {
             
             init(name: String? = nil, sha: String? = nil, headSha: String? = nil) {
                 self.name = name
-                self.sha = sha
-                self.headSha = headSha
+                self.sha = Environment.Git.normalize(commitSha: sha)
+                self.headSha = Environment.Git.normalize(commitSha: headSha)
             }
             
             func updated(name: String? = nil, sha: String? = nil, headSha: String? = nil) -> Self {
@@ -748,6 +768,21 @@ internal extension Environment {
             )
         }
         
+        static func isFullCommitSha(_ value: String?) -> Bool {
+            guard let value, value.count == 40 || value.count == 64 else { return false }
+            return value.isHexNumber
+        }
+
+        static func normalize(commitSha value: String?) -> String? {
+            guard let value else { return nil }
+            return isFullCommitSha(value) ? value.lowercased() : value
+        }
+
+        static func normalize(fullCommitSha value: String?) -> String? {
+            guard let value, isFullCommitSha(value) else { return nil }
+            return value.lowercased()
+        }
+
         static func normalize(branchOrTag value: String?) -> (String?, Bool) {
             guard var result = value else { return (nil, false) }
             let isTag = result.contains("/tags/") || result.hasPrefix("tags/") || result.contains("/tag/") || result.hasPrefix("tag/")

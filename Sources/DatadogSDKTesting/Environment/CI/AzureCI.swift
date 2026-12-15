@@ -17,7 +17,14 @@ internal struct AzureCIEnvironmentReader: CIEnvironmentReader {
         
         let jobId = env["SYSTEM_JOBID"] ?? ""
         let taskId = env["SYSTEM_TASKINSTANCEID"] ?? ""
-        let branch: String? = env["SYSTEM_PULLREQUEST_SOURCEBRANCH"] ?? env["BUILD_SOURCEBRANCH"]
+        let sourceBranch: String? = env["BUILD_SOURCEBRANCH"]
+        let branch: String? = env["SYSTEM_PULLREQUEST_SOURCEBRANCH"] ?? sourceBranch
+        let prHeadSha: String? = env["SYSTEM_PULLREQUEST_SOURCECOMMITID"]
+        let buildReason: String? = env["BUILD_REASON"]
+        let mergeCommitSha: String? =
+            buildReason == "PullRequest" && isPullRequestMergeRef(sourceBranch)
+                ? env["BUILD_SOURCEVERSION", String.self]
+                : nil
    
         var environment = [String: SpanAttributeConvertible]()
         environment["SYSTEM_TEAMPROJECTID"] = env["SYSTEM_TEAMPROJECTID", String.self]
@@ -37,6 +44,7 @@ internal struct AzureCIEnvironmentReader: CIEnvironmentReader {
                 jobURL: URL(string: pipelineURL + "&view=logs&j=\(jobId)&t=\(taskId)"),
                 workspacePath: expand(path: env["BUILD_SOURCESDIRECTORY"], env: env),
                 prNumber: env["SYSTEM_PULLREQUEST_PULLREQUESTNUMBER"],
+                mergeCommitSha: mergeCommitSha,
                 environment: environment
             ),
             git: .init(
@@ -44,10 +52,11 @@ internal struct AzureCIEnvironmentReader: CIEnvironmentReader {
                 branch: normalize(branch: branch),
                 tag: normalize(tag: branch),
                 ciBranch: normalize(branch: branch),
-                commit: .maybe(sha: env["SYSTEM_PULLREQUEST_SOURCECOMMITID"] ?? env["BUILD_SOURCEVERSION"],
+                commit: .maybe(sha: prHeadSha ?? env["BUILD_SOURCEVERSION"],
                                message: env["BUILD_SOURCEVERSIONMESSAGE"],
                                author: .maybe(name: env["BUILD_REQUESTEDFORID"],
                                               email: env["BUILD_REQUESTEDFOREMAIL"])),
+                commitHead: .maybe(sha: prHeadSha),
                 pullRequestBaseBranch: .maybe(name: normalize(branch: env["SYSTEM_PULLREQUEST_TARGETBRANCH"]))
             )
         )

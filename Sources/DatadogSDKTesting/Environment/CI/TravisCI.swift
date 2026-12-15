@@ -11,17 +11,14 @@ internal struct TravisCIEnvironmentReader: CIEnvironmentReader {
     
     func read(env: any EnvironmentReader) -> (ci: Environment.CI, git: Environment.Git) {
         let repositoryEnv: String? = env["TRAVIS_PULL_REQUEST_SLUG"] ?? env["TRAVIS_REPO_SLUG"]
-        
-        let branch: String?
-        let prBranch: String?
-
-        if let prBranchEnv: String = env["TRAVIS_PULL_REQUEST_BRANCH"] {
-            branch = normalize(branch: prBranchEnv)
-            prBranch = normalize(branch: env["TRAVIS_BRANCH"])
-        } else {
-            branch = normalize(branch: env["TRAVIS_BRANCH"])
-            prBranch = nil
-        }
+        let isPullRequest = env["TRAVIS_EVENT_TYPE", String.self] == "pull_request"
+        let prNumber: String? = isPullRequest ? env["TRAVIS_PULL_REQUEST", String.self] : nil
+        let branch = normalize(branch: env["TRAVIS_PULL_REQUEST_BRANCH"] ?? env["TRAVIS_BRANCH"])
+        let prBranch = isPullRequest ? normalize(branch: env["TRAVIS_BRANCH"]) : nil
+        let commitSha: String? = env["TRAVIS_COMMIT"]
+        let mergeCommitSha: String? = isPullRequest && isNumericPullRequestNumber(prNumber)
+            ? commitSha
+            : nil
         
         return (
             ci: .init(
@@ -32,15 +29,16 @@ internal struct TravisCIEnvironmentReader: CIEnvironmentReader {
                 pipelineURL: env["TRAVIS_BUILD_WEB_URL"],
                 jobURL: env["TRAVIS_JOB_WEB_URL"],
                 workspacePath: expand(path: env["TRAVIS_BUILD_DIR"], env: env),
-                prNumber: env["TRAVIS_PULL_REQUEST"]
+                prNumber: prNumber,
+                mergeCommitSha: mergeCommitSha
             ),
             git: .init(
                 repositoryURL: repositoryEnv.flatMap { URL(string: "https://github.com/\($0).git") },
                 branch: branch,
                 tag: normalize(tag: env["TRAVIS_TAG"]),
                 ciBranch: branch,
-                commit: .maybe(sha: env["TRAVIS_COMMIT"], message: env["TRAVIS_COMMIT_MESSAGE"]),
-                commitHead: .maybe(sha: env["TRAVIS_PULL_REQUEST_SHA"]),
+                commit: .maybe(sha: commitSha, message: env["TRAVIS_COMMIT_MESSAGE"]),
+                commitHead: isPullRequest ? .maybe(sha: env["TRAVIS_PULL_REQUEST_SHA"]) : nil,
                 pullRequestBaseBranch: .maybe(name: prBranch)
             )
         )

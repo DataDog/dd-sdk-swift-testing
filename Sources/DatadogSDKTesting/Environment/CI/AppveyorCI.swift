@@ -23,6 +23,21 @@ internal struct AppveyorCIEnvironmentReader: CIEnvironmentReader {
             branch = normalize(branch: env["APPVEYOR_REPO_BRANCH"])
         }
         
+        let repoProvider: String? = env["APPVEYOR_REPO_PROVIDER"]
+        let prNumber: String? = env["APPVEYOR_PULL_REQUEST_NUMBER"]
+        let commitSha: String? = env["APPVEYOR_REPO_COMMIT"]
+        let prHeadSha: String? = env["APPVEYOR_PULL_REQUEST_HEAD_COMMIT"]
+        let mergeCommitSha: String?
+        if repoProvider == "github",
+           isNumericPullRequestNumber(prNumber),
+           let normalizedHeadSha = Environment.Git.normalize(fullCommitSha: prHeadSha),
+           let normalizedCommitSha = Environment.Git.normalize(fullCommitSha: commitSha),
+           normalizedHeadSha != normalizedCommitSha {
+            mergeCommitSha = normalizedCommitSha
+        } else {
+            mergeCommitSha = nil
+        }
+        
         return (
             ci: .init(
                 provider: "appveyor",
@@ -32,20 +47,21 @@ internal struct AppveyorCIEnvironmentReader: CIEnvironmentReader {
                 pipelineURL: pipelineURL,
                 jobURL: pipelineURL,
                 workspacePath: expand(path: env["APPVEYOR_BUILD_FOLDER"], env: env),
-                prNumber: env["APPVEYOR_PULL_REQUEST_NUMBER"]
+                prNumber: prNumber,
+                mergeCommitSha: mergeCommitSha
             ),
             git: .init(
                 repositoryURL: URL(string: "https://github.com/\(repoName).git"),
                 branch: branch,
                 tag: normalize(tag: env["APPVEYOR_REPO_TAG_NAME"]),
                 ciBranch: branch,
-                commit: .maybe(sha: env["APPVEYOR_REPO_COMMIT"],
+                commit: .maybe(sha: commitSha,
                                message: env["APPVEYOR_REPO_COMMIT_MESSAGE"].map { message in
                                    env["APPVEYOR_REPO_COMMIT_MESSAGE_EXTENDED"].map { message + "\n" + $0 } ?? message
                                },
                                author: .maybe(name: env["APPVEYOR_REPO_COMMIT_AUTHOR"],
                                               email: env["APPVEYOR_REPO_COMMIT_AUTHOR_EMAIL"])),
-                commitHead: .maybe(sha: env["APPVEYOR_PULL_REQUEST_HEAD_COMMIT"]),
+                commitHead: .maybe(sha: prHeadSha),
                 pullRequestBaseBranch: .maybe(name: prBranch)
             )
         )

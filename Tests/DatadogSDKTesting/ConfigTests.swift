@@ -227,11 +227,7 @@ class ConfigTests: XCTestCase {
     func testDynamicATRBucketsParsing() {
         // Valid buckets
         let config = Config(env: reader(env: ["DD_CIVISIBILITY_DYNAMIC_ATR_BUCKETS": "10,4,1,1,1"]), log: log)
-        XCTAssertEqual(config.dynamicATRBuckets?.0, 10)
-        XCTAssertEqual(config.dynamicATRBuckets?.1, 4)
-        XCTAssertEqual(config.dynamicATRBuckets?.2, 1)
-        XCTAssertEqual(config.dynamicATRBuckets?.3, 1)
-        XCTAssertEqual(config.dynamicATRBuckets?.4, 1)
+        XCTAssertEqual(config.dynamicATRBuckets, RetryBuckets(10, 4, 1, 1, 1))
     }
 
     func testDynamicATRBucketsParsingWrongCount() {
@@ -263,6 +259,27 @@ class ConfigTests: XCTestCase {
         for value in [",1,1,1,1", "1,,1,1,1", "1,1,1,1,"] {
             let config = Config(env: reader(env: ["DD_CIVISIBILITY_DYNAMIC_ATR_BUCKETS": value]), log: log)
             XCTAssertNil(config.dynamicATRBuckets, "\(value) must be rejected")
+        }
+    }
+
+    // MARK: - EFD buckets config parsing
+
+    func testEFDBucketsUnsetByDefault() {
+        let config = Config(env: reader(), log: log)
+        XCTAssertNil(config.efdBuckets)
+    }
+
+    func testEFDBucketsParsing() {
+        let config = Config(env: reader(env: ["DD_CIVISIBILITY_EFD_BUCKETS": "10,5,3,2,1"]), log: log)
+        XCTAssertEqual(config.efdBuckets, RetryBuckets(10, 5, 3, 2, 1))
+        // EFD buckets don't depend on the Dynamic ATR ones
+        XCTAssertNil(config.dynamicATRBuckets)
+    }
+
+    func testEFDBucketsRejectInvalidValues() {
+        for value in ["", "10,5,3", "10,foo,3,2,1", "0,5,3,2,1", "21,5,3,2,1", "1,,1,1,1", "1,1,1,1,"] {
+            let config = Config(env: reader(env: ["DD_CIVISIBILITY_EFD_BUCKETS": value]), log: log)
+            XCTAssertNil(config.efdBuckets, "\(value) must be rejected")
         }
     }
 }

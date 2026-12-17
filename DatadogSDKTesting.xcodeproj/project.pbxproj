@@ -280,6 +280,7 @@
 		A7FC268F2BA1F90500067E26 /* SwiftExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7FC268E2BA1F90500067E26 /* SwiftExtensions.swift */; };
 		B0CDA0CDA0CDA0CDA0CDA002 /* CrashLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0CDA0CDA0CDA0CDA0CDA001 /* CrashLog.swift */; };
 		B5B99DB192A4ED429998C7D3 /* SettingsApi.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E3348865C204C942F4765C /* SettingsApi.swift */; };
+		B9CCFF92ADB0A551B9FE31BF /* RetryBuckets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40C1192F396707B7A5B245FA /* RetryBuckets.swift */; };
 		C7A51F2CA4062849511FF2E8 /* TestOptimizationApi.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B522400A21CABC6BB4F1CA /* TestOptimizationApi.swift */; };
 		CD1E9CDE6FE677BC07E66905 /* SpansApi.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1209EC18B790B00EFC90E52 /* SpansApi.swift */; };
 		CF01BFC0E242E316DAEBF627 /* TestImpactAnalysisApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F404AE4A4650852648C7A155 /* TestImpactAnalysisApiTests.swift */; };
@@ -439,6 +440,7 @@
 		26CA2B1C720A94291E83285B /* TelemetryObservers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TelemetryObservers.swift; sourceTree = "<group>"; };
 		2E11F924F40C94461C2B6B27 /* Telemetry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Telemetry.swift; sourceTree = "<group>"; };
 		31F8747157604DB48FE692EB /* AutoTestRetriesSwiftTestingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTestRetriesSwiftTestingTests.swift; sourceTree = "<group>"; };
+		40C1192F396707B7A5B245FA /* RetryBuckets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RetryBuckets.swift; sourceTree = "<group>"; };
 		52BE42E5A6F5995CBFA1DA7E /* FileManagerExtensions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FileManagerExtensions.swift; sourceTree = "<group>"; };
 		5687C35EB7CCAF30113528FC /* MetricObservers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MetricObservers.swift; sourceTree = "<group>"; };
 		5F3AA8F51FDDEF0C319080E8 /* GitUploadApi.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GitUploadApi.swift; sourceTree = "<group>"; };
@@ -1343,6 +1345,7 @@
 				E1ABA08A252341EA00ED8AEF /* DDTestMonitor.swift */,
 				E1798CC52524B9BD008DEBB9 /* DDTracer.swift */,
 				E1ABA07225231F4700ED8AEF /* FrameworkLoadHandler.swift */,
+				40C1192F396707B7A5B245FA /* RetryBuckets.swift */,
 			);
 			path = DatadogSDKTesting;
 			sourceTree = "<group>";
@@ -2102,6 +2105,7 @@
 				1BC6128492969BE2F82CE649 /* DeviceInfo.swift in Sources */,
 				6CB9C5C6886840A5505A58CF /* RuntimeInfo.swift in Sources */,
 				87BF862EF03A6769F079E528 /* FileManagerExtensions.swift in Sources */,
+				B9CCFF92ADB0A551B9FE31BF /* RetryBuckets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

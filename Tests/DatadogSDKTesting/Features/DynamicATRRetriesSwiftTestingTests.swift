@@ -11,7 +11,7 @@ import XCTest
 final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
     func testDynamicAtrRetriesFailedTestWithCustomBuckets() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail("Should fail", duration: 1.0)],
-                                 customBuckets: (3, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(3, 1, 1, 1, 1))
 
         let tests = try await extractTests(try await runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -32,7 +32,7 @@ final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
 
     func testDynamicAtrUsesLastBucketForVeryLongTest() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail("Should fail", duration: 700.0)],
-                                 customBuckets: (1, 1, 1, 1, 3))
+                                 customBuckets: RetryBuckets(1, 1, 1, 1, 3))
 
         let tests = try await extractTests(try await runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -44,7 +44,7 @@ final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
 
     func testDynamicAtrCustomBucketsUseStrictUpperBounds() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail("Should fail", duration: 5.0)],
-                                 customBuckets: (1, 2, 1, 1, 1))
+                                 customBuckets: RetryBuckets(1, 2, 1, 1, 1))
 
         let tests = try await extractTests(try await runner.run())
         // 5s is not under the 5s threshold, so it belongs to the next bucket → two retries
@@ -53,7 +53,7 @@ final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
 
     func testDynamicAtrStopsAfterFirstPass() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail(first: 2, 1.0)],
-                                 customBuckets: (5, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(5, 1, 1, 1, 1))
 
         let tests = try await extractTests(try await runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -72,7 +72,7 @@ final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
 
     func testDynamicAtrSetsRetryReasonTags() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail(first: 2, 1.0)],
-                                 customBuckets: (3, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(3, 1, 1, 1, 1))
 
         let tests = try await extractTests(try await runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -93,10 +93,10 @@ final class DynamicATRRetriesSwiftTestingTests: XCTestCase {
 
     func runner(tests: KeyValuePairs<String, Mocks.Runner.TestMethod>,
                 failedTestTotalRetriesMax: UInt = 1000,
-                customBuckets: AutomaticTestRetries.RetryBuckets? = nil) -> (Mocks.STRunner, AutomaticTestRetries)
+                customBuckets: RetryBuckets? = nil) -> (Mocks.STRunner, AutomaticTestRetries)
     {
         let table = TracerSettings.EFD.TimeTable(attrs: ["5s": 10, "30s": 5, "1m": 2, "5m": 1])
-        let atr = AutomaticTestRetries(budget: customBuckets.map { .buckets($0) } ?? .timeTable(table),
+        let atr = AutomaticTestRetries(budget: customBuckets.map { .timeTable($0.timeTable) } ?? .timeTable(table),
                                        failedTestTotalRetriesMax: failedTestTotalRetriesMax)
         return (Mocks.STRunner(features: [atr, AdditionalTags()],
                                tests: ["ATRModule": ["ATRSuite": .init(tests: tests)]]), atr)

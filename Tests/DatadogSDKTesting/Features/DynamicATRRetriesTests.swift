@@ -62,7 +62,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     func testDynamicAtrUsesCustomBucketsForFastTest() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail("Should fail", duration: 1.0)],
-                                 customBuckets: (3, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(3, 1, 1, 1, 1))
 
         let tests = try await extractTests(runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -74,7 +74,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     func testDynamicAtrUsesCustomBucketsForLongTest() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail("Should fail", duration: 700.0)],
-                                 customBuckets: (5, 4, 3, 2, 1))
+                                 customBuckets: RetryBuckets(5, 4, 3, 2, 1))
 
         let tests = try await extractTests(runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -85,7 +85,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
     }
 
     func testDynamicAtrCustomBucketsUseStrictUpperBounds() async throws {
-        let buckets: AutomaticTestRetries.RetryBuckets = (1, 2, 3, 4, 5)
+        let buckets = RetryBuckets(1, 2, 3, 4, 5)
         // Thresholds are strict: a duration equal to one belongs to the next bucket
         let cases: [(duration: TimeInterval, retries: Int)] = [
             (4.9, 1), (5, 2),
@@ -107,7 +107,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     func testDynamicAtrStopsAfterFirstPass() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail(first: 2, 1.0)],
-                                 customBuckets: (5, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(5, 1, 1, 1, 1))
 
         let tests = try await extractTests(runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -134,7 +134,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     func testDynamicAtrDoesNotRetryNonRetriableTest() async throws {
         let (runner, atr) = runner(tests: ["someTest": .fail("Should fail", tags: .init(retriable: false))],
-                                   customBuckets: (3, 1, 1, 1, 1))
+                                   customBuckets: RetryBuckets(3, 1, 1, 1, 1))
 
         let tests = try await extractTests(runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -164,7 +164,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     func testDynamicAtrSetsRetryReasonTags() async throws {
         let (runner, _) = runner(tests: ["someTest": .fail(first: 2, 1.0)],
-                                 customBuckets: (3, 1, 1, 1, 1))
+                                 customBuckets: RetryBuckets(3, 1, 1, 1, 1))
 
         let tests = try await extractTests(runner.run())
         XCTAssertNotNil(tests["someTest"])
@@ -188,7 +188,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
         }
         XCTAssertEqual(timeTable.maxRetries, 10)
 
-        let buckets = AutomaticTestRetries.RetryBudget.buckets((5, 4, 3, 2, 1))
+        let buckets = AutomaticTestRetries.RetryBudget.timeTable(RetryBuckets(5, 4, 3, 2, 1).timeTable)
         XCTAssertEqual(buckets.retries(for: 4.9), 5)
         XCTAssertEqual(buckets.retries(for: 5), 4)
         XCTAssertEqual(buckets.retries(for: 299.9), 2)
@@ -284,7 +284,7 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
                 slowTestRetries: TracerSettings.EFD.TimeTable = .init(attrs: ["5s": 10, "30s": 5, "1m": 2, "5m": 1]),
                 failedTestRetriesCount: UInt = 5,
                 failedTestTotalRetriesMax: UInt = 1000,
-                customBuckets: AutomaticTestRetries.RetryBuckets? = nil) -> (Mocks.Runner, AutomaticTestRetries)
+                customBuckets: RetryBuckets? = nil) -> (Mocks.Runner, AutomaticTestRetries)
     {
         let atr = AutomaticTestRetries(budget: budget(slowTestRetries: slowTestRetries,
                                                       failedTestRetriesCount: failedTestRetriesCount,
@@ -296,10 +296,10 @@ final class DynamicATRRetriesLogicTests: XCTestCase {
 
     private func budget(slowTestRetries: TracerSettings.EFD.TimeTable,
                         failedTestRetriesCount: UInt,
-                        customBuckets: AutomaticTestRetries.RetryBuckets?) -> AutomaticTestRetries.RetryBudget
+                        customBuckets: RetryBuckets?) -> AutomaticTestRetries.RetryBudget
     {
         if let customBuckets {
-            return .buckets(customBuckets)
+            return .timeTable(customBuckets.timeTable)
         }
         // The same fallback the factory does for an empty backend timetable
         return slowTestRetries.times.isEmpty ? .flat(failedTestRetriesCount) : .timeTable(slowTestRetries)

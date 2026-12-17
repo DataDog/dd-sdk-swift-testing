@@ -481,7 +481,8 @@ internal class DDTestMonitor {
                 Log.print("EFD: init failed. Known Tests is nil")
                 return
             }
-            let factory = EarlyFlakeDetectionFactory(knownTests: knownTests, settings: remote.efd)
+            let factory = EarlyFlakeDetectionFactory(knownTests: knownTests, settings: remote.efd,
+                                                     customBuckets: DDTestMonitor.config.efdBuckets)
             self.efd = runFactory(factory)
         }
         efdSetup.addDependency(knownTestsSetup)

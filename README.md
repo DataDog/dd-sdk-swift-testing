@@ -94,6 +94,14 @@ DD_CIVISIBILITY_DYNAMIC_ATR_ENABLED # Enables dynamic, duration-based Auto Test 
 DD_CIVISIBILITY_DYNAMIC_ATR_BUCKETS # Comma-separated list of five integers in [1, 20]: the retry budgets for runs under 5s, under 10s, under 30s, under 5m and 5m or longer. Thresholds are strict upper bounds, like the ones in the backend timetable. When unset or empty, the retry timetable from the backend is used. Only takes effect when DD_CIVISIBILITY_DYNAMIC_ATR_ENABLED is enabled. (String)
 ```
 
+### Early Flake Detection retry buckets
+
+Early Flake Detection retries new tests a number of times that depends on how long their first run took. By default, that number comes from the duration-based retry timetable provided by the backend, and tests longer than its last bucket are not retried (EFD is aborted for them as slow). Setting `DD_CIVISIBILITY_EFD_BUCKETS` replaces that timetable with five fixed buckets. The last bucket has no upper bound, so slow tests are retried too.
+
+```shell
+DD_CIVISIBILITY_EFD_BUCKETS # Comma-separated list of five integers in [1, 20]: the number of executions for new tests whose run took under 5s, under 10s, under 30s, under 5m and 5m or longer. Thresholds are strict upper bounds, like the ones in the backend timetable. When unset or empty, the retry timetable from the backend is used. Only takes effect when Early Flake Detection is enabled. (String)
+```
+
 ## Test automation exclusions
 
 Tests can be excluded from Datadog automation with declarations in the test source code:

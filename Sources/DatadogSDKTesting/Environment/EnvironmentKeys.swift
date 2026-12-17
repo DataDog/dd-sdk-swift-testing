@@ -50,6 +50,7 @@ internal enum EnvironmentKey: String, CaseIterable {
     case ciVisibilityExcludedBranches = "DD_CIVISIBILITY_EXCLUDED_BRANCHES"
     case ciVisibilityReportHostname = "DD_CIVISIBILITY_REPORT_HOSTNAME"
     case enableCiVisibilityEFD = "DD_CIVISIBILITY_EARLY_FLAKE_DETECTION_ENABLED"
+    case ciVisibilityEFDBuckets = "DD_CIVISIBILITY_EFD_BUCKETS"
     case enableCiVisibilityFlakyRetries = "DD_CIVISIBILITY_FLAKY_RETRY_ENABLED"
     case ciVisibilityFlakyRetryCount = "DD_CIVISIBILITY_FLAKY_RETRY_COUNT"
     case ciVisibilityTotalFlakyRetryCount = "DD_CIVISIBILITY_TOTAL_FLAKY_RETRY_COUNT"

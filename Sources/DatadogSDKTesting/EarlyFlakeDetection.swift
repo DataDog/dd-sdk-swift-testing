@@ -170,22 +170,33 @@ struct EarlyFlakeDetectionFactory: FeatureFactory {
     
     let knownTests: KnownTests
     let settings: TracerSettings.EFD
+    /// Retry buckets configured by the user. Replace the backend retry timetable when set.
+    let customBuckets: RetryBuckets?
     
     static func isEnabled(config: Config, env: Environment, remote: TracerSettings) -> Bool {
         remote.efdIsEnabled && config.efdEnabled
     }
     
     init(knownTests: KnownTests,
-         settings: TracerSettings.EFD)
+         settings: TracerSettings.EFD,
+         customBuckets: RetryBuckets? = nil)
     {
         self.knownTests = knownTests
         self.settings = settings
+        self.customBuckets = customBuckets
     }
     
     func create(log: Logger) async throws -> EarlyFlakeDetection {
-        log.debug("Early Flake Detection Enabled")
+        let slowTestRetries: TracerSettings.EFD.TimeTable
+        if let customBuckets {
+            slowTestRetries = customBuckets.timeTable
+            log.debug("Early Flake Detection Enabled with custom buckets: \(customBuckets)")
+        } else {
+            slowTestRetries = settings.slowTestRetries
+            log.debug("Early Flake Detection Enabled with the backend retry timetable: \(settings.slowTestRetries)")
+        }
         return EarlyFlakeDetection(knownTests: knownTests,
-                                   slowTestRetries: settings.slowTestRetries,
+                                   slowTestRetries: slowTestRetries,
                                    faultySessionThreshold: settings.faultySessionThreshold,
                                    log: log)
     }

@@ -10,37 +10,20 @@ import Foundation
 final class AutomaticTestRetries: TestHooksFeature {
     static var id: FeatureId = "Automatic Test Retries"
 
-    /// Retry budgets for the Dynamic ATR duration buckets.
-    /// Values are the retry counts for the `< 5s`, `< 10s`, `< 30s`, `< 5m` and `>= 5m` buckets.
-    /// Thresholds are strict upper bounds, the same way the backend retry timetable works.
-    typealias RetryBuckets = (UInt, UInt, UInt, UInt, UInt)
-
     /// How many times one test can be retried.
     enum RetryBudget {
         /// The same retry count for every test.
         case flat(UInt)
-        /// Dynamic ATR: retry count for the duration buckets configured by the user.
-        case buckets(RetryBuckets)
-        /// Dynamic ATR: retry count from the retry timetable provided by the backend.
-        /// The timetable is the same one Early Flake Detection uses, so buckets and
-        /// their boundaries are defined by the backend.
+        /// Dynamic ATR: retry count depends on the duration of the run. The timetable is
+        /// the one Early Flake Detection gets from the backend, or the buckets configured
+        /// by the user (see `RetryBuckets.timeTable`).
         case timeTable(TracerSettings.EFD.TimeTable)
 
         /// Retries allowed for a test which run for `duration`.
         func retries(for duration: TimeInterval) -> UInt {
             switch self {
-            case .flat(let count):
-                return count
-            case .buckets(let buckets):
-                switch duration {
-                case ..<5: return buckets.0
-                case ..<10: return buckets.1
-                case ..<30: return buckets.2
-                case ..<300: return buckets.3
-                default: return buckets.4
-                }
-            case .timeTable(let table):
-                return table.repeats(for: duration)
+            case .flat(let count): return count
+            case .timeTable(let table): return table.repeats(for: duration)
             }
         }
 
@@ -48,19 +31,15 @@ final class AutomaticTestRetries: TestHooksFeature {
         /// of the run while it is still running, so error suppression uses this upper bound.
         var maxRetries: UInt {
             switch self {
-            case .flat(let count):
-                return count
-            case .buckets(let buckets):
-                return max(buckets.0, buckets.1, buckets.2, buckets.3, buckets.4)
-            case .timeTable(let table):
-                return table.times.map { $0.count }.max() ?? 0
+            case .flat(let count): return count
+            case .timeTable(let table): return table.times.map { $0.count }.max() ?? 0
             }
         }
 
         var isDynamic: Bool {
             switch self {
             case .flat: return false
-            default: return true
+            case .timeTable: return true
             }
         }
     }
@@ -165,23 +144,12 @@ struct AutomaticTestRetriesFactory: FeatureFactory {
     }
 
     func create(log: Logger) async throws -> AutomaticTestRetries {
-        let budget = budget(log: log)
-        report(budget: budget)
-        return AutomaticTestRetries(budget: budget,
-                                    failedTestTotalRetriesMax: config.testRetriesTotalRetryCount)
+        AutomaticTestRetries(budget: budget(log: log),
+                             failedTestTotalRetriesMax: config.testRetriesTotalRetryCount)
     }
 
-    /// Reports the budget we ended up with, so a dynamic ATR which fell back to the
-    /// flat retry count isn't counted as enabled.
-    private func report(budget: AutomaticTestRetries.RetryBudget) {
-        guard let telemetry else { return }
-        switch budget {
-        case .flat: break
-        case .buckets: telemetry.metrics.dynamicATR.enabled.add(hasCustomBuckets: true)
-        case .timeTable: telemetry.metrics.dynamicATR.enabled.add(hasCustomBuckets: false)
-        }
-    }
-
+    /// Picks the retry budget. Dynamic ATR telemetry is reported only for a dynamic budget,
+    /// so a dynamic ATR which fell back to the flat retry count isn't counted as enabled.
     private func budget(log: Logger) -> AutomaticTestRetries.RetryBudget {
         let flat = AutomaticTestRetries.RetryBudget.flat(config.testRetriesTestRetryCount)
         guard config.dynamicATREnabled else {
@@ -190,13 +158,15 @@ struct AutomaticTestRetriesFactory: FeatureFactory {
         }
         if let buckets = config.dynamicATRBuckets {
             log.debug("Dynamic Auto Test Retries Enabled with custom buckets: \(buckets)")
-            return .buckets(buckets)
+            telemetry?.metrics.dynamicATR.enabled.add(hasCustomBuckets: true)
+            return .timeTable(buckets.timeTable)
         }
         guard !efdSettings.slowTestRetries.times.isEmpty else {
             log.print("Dynamic Auto Test Retries: the backend didn't provide a retry timetable. Falling back to the flat retry count")
             return flat
         }
         log.debug("Dynamic Auto Test Retries Enabled with the backend retry timetable: \(efdSettings.slowTestRetries)")
+        telemetry?.metrics.dynamicATR.enabled.add(hasCustomBuckets: false)
         return .timeTable(efdSettings.slowTestRetries)
     }
 }

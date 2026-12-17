@@ -274,6 +274,55 @@ final class EarlyFlakeDetectionLogicTests: XCTestCase {
         XCTAssertEqual(TracerSettings.EFD.TimeTable().repeats(for: 1), 0)
     }
 
+    func testCustomBucketsTimeTable() {
+        let table = RetryBuckets(7, 6, 4, 3, 2).timeTable
+        let expected: [(duration: TimeInterval, repeats: UInt)] = [
+            (0, 7), (4.9, 7),
+            (5, 6), (9.9, 6),
+            (10, 4), (29.9, 4),
+            (30, 3), (299.9, 3),
+            // The last bucket has no upper bound, so slow tests are still retried
+            (300, 2), (7200, 2)
+        ]
+        for (duration, repeats) in expected {
+            XCTAssertEqual(table.repeats(for: duration), repeats, "duration \(duration)")
+        }
+    }
+
+    func testFactoryCustomBucketsReplaceBackendTimeTable() async throws {
+        let known = KnownTests(tests: ["EFDModule": ["EFDSuite": []]])
+        let settings = TracerSettings.EFD(enabled: true, faultySessionThreshold: 30,
+                                          slowTestRetries: .init(attrs: ["5s": 10, "10s": 5, "30s": 3, "5m": 2]))
+        let log = Mocks.CatchLogger(isDebug: false)
+
+        let backend = try await EarlyFlakeDetectionFactory(knownTests: known, settings: settings).create(log: log)
+        XCTAssertEqual(backend.slowTestRetries.repeats(for: 1), 10)
+        XCTAssertEqual(backend.slowTestRetries.repeats(for: 400), 0)
+
+        let custom = try await EarlyFlakeDetectionFactory(knownTests: known, settings: settings,
+                                                          customBuckets: RetryBuckets(3, 3, 2, 2, 1)).create(log: log)
+        XCTAssertEqual(custom.slowTestRetries.repeats(for: 1), 3)
+        XCTAssertEqual(custom.slowTestRetries.repeats(for: 20), 2)
+        XCTAssertEqual(custom.slowTestRetries.repeats(for: 400), 1)
+        XCTAssertEqual(custom.faultySessionThreshold, 30)
+    }
+
+    func testCustomBucketsRetrySlowNewTest() async throws {
+        let efd = EarlyFlakeDetection(
+            knownTests: KnownTests(tests: ["EFDModule": ["EFDSuite": []]]),
+            slowTestRetries: RetryBuckets(2, 2, 2, 2, 4).timeTable,
+            faultySessionThreshold: 30,
+            log: Mocks.CatchLogger(isDebug: false)
+        )
+        let runner = Mocks.Runner(features: [efd, KnownTests(tests: ["EFDModule": ["EFDSuite": []]]), AdditionalTags()],
+                                  tests: ["EFDModule": ["EFDSuite": .init(tests: ["newTest": .pass(400)])]])
+        let tests = try extractTests(await runner.run())
+        // A test slower than 5 minutes uses the last bucket instead of aborting EFD as slow
+        XCTAssertEqual(tests["newTest"]?.runs.count, 4)
+        XCTAssertEqual(tests["newTest"]?.runs.filter { $0.tags[DDEfdTags.testIsRetry] == "true" }.count, 3)
+        XCTAssertNil(tests["newTest"]?.runs.last?.tags[DDEfdTags.testEfdAbortReason])
+    }
+
     func extractTests(_ session: Mocks.Session) throws -> [String: Mocks.Group] {
         guard let suite = session["EFDModule"]?["EFDSuite"] else {
             throw InternalError(description: "Can't get EFDModule and EFDSuite")

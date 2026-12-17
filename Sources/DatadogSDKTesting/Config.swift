@@ -58,6 +58,8 @@ final class Config {
     
     /// EFD
     var efdEnabled: Bool = true
+    /// Custom EFD retry buckets. Replace the retry timetable from the backend when set.
+    var efdBuckets: RetryBuckets? = nil
     
     /// Auto Test Retries
     var testRetriesEnabled: Bool = true
@@ -66,7 +68,7 @@ final class Config {
 
     /// Dynamic Auto Test Retries (duration-based retry budgets)
     var dynamicATREnabled: Bool = false
-    var dynamicATRBuckets: AutomaticTestRetries.RetryBuckets? = nil
+    var dynamicATRBuckets: RetryBuckets? = nil
     
     /// Test Management
     var testManagementEnabled: Bool = true
@@ -163,6 +165,7 @@ final class Config {
         
         /// EFD
         efdEnabled = env[.enableCiVisibilityEFD] ?? efdEnabled
+        efdBuckets = Config.retryBuckets(.ciVisibilityEFDBuckets, env: env, log: log) ?? efdBuckets
         
         /// Automatic Test Retries
         testRetriesEnabled = env[.enableCiVisibilityFlakyRetries] ?? testRetriesEnabled
@@ -171,7 +174,7 @@ final class Config {
 
         /// Dynamic Auto Test Retries (duration-based retry budgets)
         dynamicATREnabled = env[.enableCiVisibilityDynamicATR] ?? dynamicATREnabled
-        dynamicATRBuckets = Config.parseDynamicATRBuckets(env[.ciVisibilityDynamicATRBuckets, String.self], log: log)
+        dynamicATRBuckets = Config.retryBuckets(.ciVisibilityDynamicATRBuckets, env: env, log: log)
             ?? dynamicATRBuckets
         
         /// Test Managemennt
@@ -265,21 +268,17 @@ final class Config {
         }
     }
 
-    private static func parseDynamicATRBuckets(_ raw: String?, log: Logger) -> AutomaticTestRetries.RetryBuckets? {
-        // An unset or an empty variable means "use the retry timetable from the backend"
-        guard let raw, !raw.isEmpty else { return nil }
-        guard let values = [UInt](configValue: raw), values.count == 5,
-              values.allSatisfy({ Config.dynamicATRBucketRange.contains($0) })
-        else {
-            log.print("Invalid \(EnvironmentKey.ciVisibilityDynamicATRBuckets.rawValue) value \"\(raw)\": " +
-                      "expected five comma-separated integers in " +
-                      "[\(dynamicATRBucketRange.lowerBound), \(dynamicATRBucketRange.upperBound)]")
+    /// Reads retry buckets and logs a value we can't parse.
+    /// An unset or an empty variable means "use the retry timetable from the backend".
+    private static func retryBuckets(_ key: EnvironmentKey, env: EnvironmentReader, log: Logger) -> RetryBuckets? {
+        guard let raw = env[key, String.self] else { return nil }
+        guard let buckets = RetryBuckets(configValue: raw) else {
+            log.print("Invalid \(key.rawValue) value \"\(raw)\": expected five comma-separated integers in " +
+                      "[\(RetryBuckets.allowedRange.lowerBound), \(RetryBuckets.allowedRange.upperBound)]")
             return nil
         }
-        return (values[0], values[1], values[2], values[3], values[4])
+        return buckets
     }
-
-    private static let dynamicATRBucketRange: ClosedRange<UInt> = 1...20
 
     private static func expand(tags: [String: String], env: EnvironmentReader) -> [String: String] {
         tags.mapValues { value in
@@ -345,11 +344,13 @@ extension Config: CustomDebugStringConvertible {
         Telemetry Heartbeat Interval: \(telemetryHeartbeatInterval)
         Telemetry Flush Interval: \(telemetryFlushInterval)
         Telemetry Distribution Buffer Size: \(telemetryDistributionBufferSize)
+        EFD Enabled: \(efdEnabled)
+        EFD Buckets: \(efdBuckets?.debugDescription ?? "nil")
         Test Retries Enabled: \(testRetriesEnabled)
         Test Retries Count: \(testRetriesTestRetryCount)
         Test Retries Total Count: \(testRetriesTotalRetryCount)
         Dynamic ATR Enabled: \(dynamicATREnabled)
-        Dynamic ATR Buckets: \(dynamicATRBuckets.map { "\($0.0),\($0.1),\($0.2),\($0.3),\($0.4)" } ?? "nil")
+        Dynamic ATR Buckets: \(dynamicATRBuckets?.debugDescription ?? "nil")
         Code Coverage Priority: \(codeCoveragePriority)
         Disable Traces Exporting: \(disableTracesExporting)
         Report Hostname: \(reportHostname)

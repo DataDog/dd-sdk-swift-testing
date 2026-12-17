@@ -3,8 +3,8 @@
 
 import PackageDescription
 
-let releaseVersion = "2.7.14"
-let relaseChecksum = "7da6490ddb4486e65803a715d603f67292c71898b3162669a3487628c909b661"
+let releaseVersion = "2.7.15"
+let relaseChecksum = "13588986a5384339bfb903a11fdac4340d45af1ca80ca6708092895dd5ae80a2"
 let url = "https://github.com/DataDog/dd-sdk-swift-testing/releases/download/\(releaseVersion)/DatadogSDKTesting.zip"
 
 let package = Package(
